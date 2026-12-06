@@ -157,7 +157,16 @@ export default function SettingsModal({
               <label className="settings-section-label">Account</label>
               <div className="settings-account-card">
                 <div className="settings-user-avatar">
-                  <User size={18} />
+                  {user.avatar ? (
+                    <img
+                      src={user.avatar}
+                      alt={user.name || 'User'}
+                      className="user-avatar-img"
+                      referrerPolicy="no-referrer"
+                    />
+                  ) : (
+                    <User size={18} />
+                  )}
                 </div>
                 <div className="settings-user-info">
                   <div className="settings-user-name">

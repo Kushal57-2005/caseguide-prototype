@@ -14,11 +14,33 @@ export function AuthProvider({ children }) {
   const [user, setUser] = useState(null);
   const [token, setToken] = useState(localStorage.getItem('caseguide_token') || null);
   const [loading, setLoading] = useState(true);
+  const [oauthError, setOauthError] = useState(null);
 
-  // Load existing session on initial mount
+  // Load existing session or OAuth callback result on initial mount
   useEffect(() => {
     async function loadSession() {
-      const storedToken = localStorage.getItem('caseguide_token');
+      let storedToken = localStorage.getItem('caseguide_token');
+
+      if (typeof window !== 'undefined') {
+        const hashParams = new URLSearchParams(
+          window.location.hash.startsWith('#') ? window.location.hash.slice(1) : ''
+        );
+        const searchParams = new URLSearchParams(window.location.search);
+
+        const callbackToken = hashParams.get('token') || searchParams.get('token');
+        const callbackError = hashParams.get('auth_error') || searchParams.get('auth_error');
+
+        if (callbackError) {
+          setOauthError(callbackError);
+          window.history.replaceState(null, '', window.location.pathname);
+        } else if (callbackToken) {
+          localStorage.setItem('caseguide_token', callbackToken);
+          storedToken = callbackToken;
+          setToken(callbackToken);
+          window.history.replaceState(null, '', window.location.pathname);
+        }
+      }
+
       if (!storedToken) {
         setLoading(false);
         return;
@@ -44,6 +66,7 @@ export function AuthProvider({ children }) {
   }, []);
 
   const login = async (email, password) => {
+    setOauthError(null);
     const res = await api.auth.login({ email, password });
     if (res.success && res.token) {
       localStorage.setItem('caseguide_token', res.token);
@@ -54,6 +77,7 @@ export function AuthProvider({ children }) {
   };
 
   const register = async (name, email, password) => {
+    setOauthError(null);
     const res = await api.auth.register({ name, email, password });
     if (res.success && res.token) {
       localStorage.setItem('caseguide_token', res.token);
@@ -63,14 +87,40 @@ export function AuthProvider({ children }) {
     }
   };
 
+  const loginWithGoogle = async () => {
+    setOauthError(null);
+    const status = await api.auth.googleStatus();
+    if (!status.enabled) {
+      throw new Error(
+        'Google OAuth is not configured on the server yet. Please set GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET.'
+      );
+    }
+    window.location.assign(api.auth.getGoogleAuthUrl());
+  };
+
   const logout = () => {
     localStorage.removeItem('caseguide_token');
     setToken(null);
     setUser(null);
   };
 
+  const clearOauthError = () => setOauthError(null);
+
   return (
-    <AuthContext.Provider value={{ user, token, loading, login, register, logout, isAuthenticated: !!user }}>
+    <AuthContext.Provider
+      value={{
+        user,
+        token,
+        loading,
+        oauthError,
+        clearOauthError,
+        login,
+        register,
+        loginWithGoogle,
+        logout,
+        isAuthenticated: !!user
+      }}
+    >
       {children}
     </AuthContext.Provider>
   );

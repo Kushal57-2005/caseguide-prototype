@@ -25,7 +25,21 @@ const userSchema = new mongoose.Schema(
     },
     passwordHash: {
       type: String,
-      required: [true, 'Password hash is required']
+      default: null
+    },
+    googleId: {
+      type: String,
+      unique: true,
+      sparse: true
+    },
+    authProvider: {
+      type: String,
+      enum: ['local', 'google', 'both'],
+      default: 'local'
+    },
+    avatar: {
+      type: String,
+      default: null
     },
     createdAt: {
       type: Date,

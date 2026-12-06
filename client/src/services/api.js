@@ -40,7 +40,11 @@ export const api = {
   auth: {
     register: (payload) => request('/auth/register', { method: 'POST', body: JSON.stringify(payload) }),
     login: (payload) => request('/auth/login', { method: 'POST', body: JSON.stringify(payload) }),
-    getMe: () => request('/auth/me')
+    getMe: () => request('/auth/me'),
+    googleStatus: () => request('/auth/google/status'),
+    googleTokenLogin: (credential) =>
+      request('/auth/google', { method: 'POST', body: JSON.stringify({ credential }) }),
+    getGoogleAuthUrl: () => `${API_BASE}/auth/google`
   },
   chats: {
     list: () => request('/chats'),

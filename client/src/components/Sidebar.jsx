@@ -258,7 +258,16 @@ export default function Sidebar({
         {user && (
           <div className="user-profile-row">
             <div className="user-avatar-pill">
-              {(user.name || user.email || 'U')[0].toUpperCase()}
+              {user.avatar ? (
+                <img
+                  src={user.avatar}
+                  alt={user.name || 'User'}
+                  className="user-avatar-img"
+                  referrerPolicy="no-referrer"
+                />
+              ) : (
+                (user.name || user.email || 'U')[0].toUpperCase()
+              )}
             </div>
             <div className="user-info-text">
               <span className="user-name">{user.name || 'Citizen User'}</span>

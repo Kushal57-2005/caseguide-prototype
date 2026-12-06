@@ -34,6 +34,13 @@ export const config = {
   aiServiceApiKey: process.env.AI_SERVICE_API_KEY || '',
   adminApiKey: process.env.ADMIN_API_KEY || 'caseguide_admin_secret_key',
 
+  // Google OAuth 2.0 Configuration
+  googleClientId: process.env.GOOGLE_CLIENT_ID || '',
+  googleClientSecret: process.env.GOOGLE_CLIENT_SECRET || '',
+  googleCallbackUrl:
+    process.env.GOOGLE_CALLBACK_URL ||
+    `http://localhost:${parseInt(process.env.PORT || '5000', 10)}/api/auth/google/callback`,
+
   // Mock mode for local testing without active external services
   mockLlm: process.env.MOCK_LLM === 'true'
 };

@@ -38,8 +38,9 @@ server/
 │   │   └── rateLimiter.js       # globalLimiter, authLimiter, askLimiter
 │   ├── models/
 │   │   ├── Chat.js              # Chat session schema (userId, title, timestamps)
+│   │   ├── EmailOtp.js          # Hashed 6-digit OTP schema with TTL expiration
 │   │   ├── Message.js           # Message schema (chatId, role, structuredResponse, answer, latencyMs)
-│   │   └── User.js              # User schema (name, email, passwordHash, createdAt)
+│   │   └── User.js              # User schema (name, email, passwordHash, googleId, isEmailVerified)
 │   ├── routes/
 │   │   ├── authRoutes.js        # /api/auth/*
 │   │   ├── chatRoutes.js        # /api/chats/*
@@ -47,12 +48,15 @@ server/
 │   │   └── healthRoutes.js      # /api/health
 │   ├── services/
 │   │   ├── aiService.js         # Axios client for FastAPI RAG + response validator/normalizer
+│   │   ├── emailService.js      # Mailjet v3.1 transactional email & branded OTP template
 │   │   ├── llm.js               # NVIDIA NIM / OpenAI SDK service & retry logic
-│   │   └── mockLegalAnswers.js  # Offline mock answers for development/unit tests
+│   │   ├── mockLegalAnswers.js  # Offline mock answers for development/unit tests
+│   │   └── otpService.js        # Cryptographic 6-digit OTP generation, HMAC hashing & verification
 │   ├── tests/
 │   │   ├── aiService.test.js
 │   │   ├── auth.test.js
 │   │   ├── chatApi.test.js
+│   │   ├── emailOtp.test.js
 │   │   ├── googleAuth.test.js
 │   │   ├── llm.test.js
 │   │   └── parseModelJson.test.js
@@ -77,6 +81,19 @@ server/
 - `googleId` (`String`, unique sparse index for Google OAuth accounts)
 - `authProvider` (`'local' | 'google' | 'both'`, default `'local'`)
 - `avatar` (`String | null`, optional profile photo URL)
+- `isEmailVerified` (`Boolean`, default `true` for legacy/OAuth compatibility; enforced on registration & access)
+- `emailVerifiedAt` (`Date | null`)
+- `createdAt` (`Date`, default `Date.now`)
+
+### `EmailOtp` (`src/models/EmailOtp.js`)
+- `email` (`String`, required, lowercase, indexed)
+- `otpHash` (`String`, required, salted HMAC-SHA256 digest — plaintext OTP is never stored)
+- `otpSalt` (`String`, required random 16-byte hex salt)
+- `attempts` (`Number`, default `0`, max `5`)
+- `invalidated` (`Boolean`, default `false`)
+- `verifiedAt` (`Date | null`)
+- `lastSentAt` (`Date`, enforces 60s resend cooldown)
+- `expiresAt` (`Date`, 5-minute TTL index `{ expireAfterSeconds: 0 }`)
 - `createdAt` (`Date`, default `Date.now`)
 
 ### `Chat` (`src/models/Chat.js`)
@@ -110,13 +127,16 @@ All endpoints are mounted under `/api` (global rate limit: **300 requests / 15 m
 
 ### Authentication (`/api/auth`)
 
-Protected by `authLimiter` (**30 requests / 15 minutes**) on sign-in/register/OAuth routes.
+Protected by `authLimiter` (**30 requests / 15 minutes**), `otpSendLimiter` (**10 requests / 15 minutes** per IP+email), and `otpVerifyLimiter` (**20 attempts / 15 minutes** per IP+email).
 
 | Method | Path | Auth | Description |
 | --- | --- | --- | --- |
-| `POST` | `/api/auth/register` | Public | Registers a new user (`name`, `email`, `password` min 6 chars) and returns a 7-day JWT. |
-| `POST` | `/api/auth/login` | Public | Authenticates credentials with `bcryptjs` and returns a 7-day JWT. |
-| `GET` | `/api/auth/me` | `Bearer` JWT | Returns the authenticated user's profile (`id`, `name`, `email`, `avatar`, `authProvider`, `createdAt`). |
+| `POST` | `/api/auth/send-otp` | Public | Validates email, enforces 60s cooldown, invalidates prior OTPs, stores salted HMAC-SHA256 OTP hash (5m expiry), and sends branded Mailjet email. |
+| `POST` | `/api/auth/verify-otp` | Public | Verifies 6-digit OTP (max 5 attempts, 5m expiry, single-use) and returns a 15-minute `verificationToken`. |
+| `POST` | `/api/auth/resend-otp` | Public | Invalidates previous OTPs, enforces 60s cooldown & rate limits, and dispatches a fresh 6-digit OTP via Mailjet. |
+| `POST` | `/api/auth/register` | Public | Registers a new user (`name`, `email`, `password` min 6 chars, `verificationToken` when verification is enforced) and returns a 7-day JWT. |
+| `POST` | `/api/auth/login` | Public | Authenticates credentials with `bcryptjs`, blocks unverified accounts (`403`), and returns a 7-day JWT. |
+| `GET` | `/api/auth/me` | `Bearer` JWT | Returns the authenticated user's profile (`id`, `name`, `email`, `avatar`, `authProvider`, `isEmailVerified`, `createdAt`). |
 | `GET` | `/api/auth/google/status` | Public | Reports whether `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` are configured (`{ enabled: boolean }`). |
 | `GET` | `/api/auth/google` | Public | Initiates Google OAuth 2.0 Authorization Code flow with a signed 10-minute `state` JWT. |
 | `GET` | `/api/auth/google/callback` | Public | Exchanges Google authorization code, verifies OpenID profile, links/creates user, and redirects to `${CLIENT_ORIGIN}/#token=...`. |
@@ -176,6 +196,11 @@ Interfaces with the external FastAPI ChromaDB document store.
 | `GOOGLE_CLIENT_ID` | `""` | Google OAuth 2.0 Client ID from Google Cloud Console |
 | `GOOGLE_CLIENT_SECRET` | `""` | Google OAuth 2.0 Client Secret from Google Cloud Console |
 | `GOOGLE_CALLBACK_URL` | `http://localhost:5000/api/auth/google/callback` | Authorized redirect URI registered in Google Cloud Console |
+| `MAILJET_API_KEY` | `""` | Mailjet API Key for sending transactional OTP emails |
+| `MAILJET_API_SECRET` | `""` | Mailjet API Secret for Mailjet Send API v3.1 |
+| `MAILJET_SENDER_EMAIL` | `""` | Verified sender email address in Mailjet |
+| `MAILJET_SENDER_NAME` | `CaseGuide` | Sender display name shown in OTP emails |
+| `REQUIRE_EMAIL_VERIFICATION` | `true` | Enforces email OTP verification prior to completing registration |
 | `NVIDIA_API_KEY` | `""` | NVIDIA NIM API key (used by `llm.js` when live) |
 | `NVIDIA_BASE_URL` | `https://integrate.api.nvidia.com/v1` | NVIDIA NIM OpenAI-compatible base URL |
 | `NVIDIA_MODEL` | `nvidia/nemotron-3-ultra-550b-a55b` | Nemotron model identifier |

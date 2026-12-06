@@ -37,6 +37,14 @@ export async function requireAuth(req, res, next) {
       });
     }
 
+    if (user.isEmailVerified === false) {
+      return res.status(403).json({
+        success: false,
+        requiresVerification: true,
+        message: 'Email verification is required before accessing CaseGuide.'
+      });
+    }
+
     req.user = user;
     next();
   } catch (error) {

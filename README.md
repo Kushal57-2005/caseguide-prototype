@@ -36,8 +36,8 @@ CaseGuide is organized as a two-part application in this repository plus an exte
                             +------------------------------+                  +-----------------------------+
 ```
 
-- **Frontend (`client/`):** React 19 + Vite application featuring email/password & Google OAuth authentication, searchable conversation history, Light/Dark/System themes, a Motor Vehicle Law-focused prompt experience, and structured legal answer cards (executive summary, legal analysis, expandable statutory excerpts, court precedents, step-by-step action plans, and warnings).
-- **Backend (`server/`):** Node.js (ESM) + Express API managing user authentication (JWT + Google OAuth 2.0), persistent chat threads, rate limiting, admin PDF document ingestion forwarding, and structured response validation/normalization. Includes an offline `MOCK_LLM=true` mode for local development and testing without external AI calls.
+- **Frontend (`client/`):** React 19 + Vite application featuring email/password with Mailjet 6-digit OTP verification, Google OAuth authentication, searchable conversation history, Light/Dark/System themes, a Motor Vehicle Law-focused prompt experience, and structured legal answer cards (executive summary, legal analysis, expandable statutory excerpts, court precedents, step-by-step action plans, and warnings).
+- **Backend (`server/`):** Node.js (ESM) + Express API managing user authentication (JWT, Mailjet Email OTP verification, Google OAuth 2.0), persistent chat threads, rate limiting, admin PDF document ingestion forwarding, and structured response validation/normalization. Includes an offline `MOCK_LLM=true` mode for local development and testing without external AI calls.
 - **AI Microservice (External FastAPI RAG):** Handles dense vector retrieval from indexed statutory PDFs (ChromaDB) and structured legal answer generation using NVIDIA Nemotron.
 
 ---
@@ -101,7 +101,7 @@ This installs dependencies for the root workspace, `server/`, and `client/`.
 
 Create `.env` files from the provided examples:
 
-- **Backend (`server/.env`):** Copy `server/.env.example` and update `MONGODB_URI`, `JWT_SECRET`, `AI_SERVICE_URL`, `ADMIN_API_KEY`, `MOCK_LLM`, and (optionally for Google Sign-In) `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, and `GOOGLE_CALLBACK_URL`. See [server/README.md](server/README.md) for all variables.
+- **Backend (`server/.env`):** Copy `server/.env.example` and update `MONGODB_URI`, `JWT_SECRET`, `AI_SERVICE_URL`, `ADMIN_API_KEY`, `MOCK_LLM`, Mailjet Email OTP settings (`MAILJET_API_KEY`, `MAILJET_API_SECRET`, `MAILJET_SENDER_EMAIL`, `MAILJET_SENDER_NAME`), and (optionally for Google Sign-In) `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, and `GOOGLE_CALLBACK_URL`. See [server/README.md](server/README.md) for all variables.
 - **Frontend (`client/.env`):** Copy `client/.env.example` and ensure `VITE_API_URL` points to your backend (default: `http://localhost:5000/api`).
 
 ### 3. Run Development Servers

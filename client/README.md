@@ -64,7 +64,7 @@ client/
 ### Authentication (`AuthContext.jsx`, `AuthModal.jsx`)
 - Persists JWT tokens in `localStorage` under `caseguide_token` and validates active sessions via `GET /api/auth/me` on mount.
 - Handles Google OAuth callback redirects (`#token=...` / `#auth_error=...`), saves the issued JWT, and clears the URL hash cleanly.
-- Unauthenticated users are presented with `AuthModal`, supporting **Continue with Google**, **Sign In**, **Create Account**, and a **Fill Quick Demo Credentials** helper (`citizen@caseguide.in` / `demo123`).
+- Unauthenticated users are presented with `AuthModal`, supporting **Continue with Google**, **Sign In**, **Create Account** with **6-digit Mailjet Email OTP verification** (auto-focusing 6-box input, full paste support, 60-second resend countdown, change-email option), and a **Fill Quick Demo Credentials** helper (`citizen@caseguide.in` / `demo123`).
 - Displays the user's Google profile avatar in `Sidebar` and `SettingsModal` when available.
 
 ### Conversation Workspace (`App.jsx`, `Sidebar.jsx`, `ChatView.jsx`)
@@ -103,6 +103,9 @@ All requests target `VITE_API_URL` (default `http://localhost:5000/api`) and aut
 - `api.auth.register(payload)` -> `POST /auth/register`
 - `api.auth.login(payload)` -> `POST /auth/login`
 - `api.auth.getMe()` -> `GET /auth/me`
+- `api.auth.sendOtp(payload)` -> `POST /auth/send-otp`
+- `api.auth.verifyOtp(payload)` -> `POST /auth/verify-otp`
+- `api.auth.resendOtp(payload)` -> `POST /auth/resend-otp`
 - `api.auth.googleStatus()` -> `GET /auth/google/status`
 - `api.auth.googleTokenLogin(credential)` -> `POST /auth/google`
 - `api.auth.getGoogleAuthUrl()` -> `${API_BASE}/auth/google`

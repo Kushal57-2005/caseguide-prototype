@@ -1,14 +1,14 @@
 /**
  * @file AuthModal.jsx
- * @description Authentication modal dialog for signing in or registering with caseGuide.
- * @inputs Props { isOpen, onClose (optional if mandatory) } and useAuth context.
- * @outputs Renders interactive login and registration forms with validation.
+ * @description Authentication modal dialog for signing in, Google OAuth, and registering with Mailjet 6-digit email OTP verification.
  */
 
-import React, { useState } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useAuth } from '../context/AuthContext.jsx';
 import logoImg from '../assets/logo.jpg';
-import { ArrowRight, ShieldCheck } from 'lucide-react';
+import { ArrowRight, ShieldCheck, Mail, ArrowLeft, RefreshCw, CheckCircle2 } from 'lucide-react';
+
+const OTP_LENGTH = 6;
 
 function GoogleLogoIcon() {
   return (
@@ -34,42 +34,212 @@ function GoogleLogoIcon() {
 }
 
 export default function AuthModal({ isOpen = true }) {
-  const { login, register, loginWithGoogle, oauthError, clearOauthError } = useAuth();
+  const {
+    login,
+    register,
+    sendOtp,
+    verifyOtp,
+    resendOtp,
+    loginWithGoogle,
+    oauthError,
+    clearOauthError
+  } = useAuth();
+
   const [isRegister, setIsRegister] = useState(false);
+  const [registrationStep, setRegistrationStep] = useState('form'); // 'form' | 'otp'
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+
+  const [otpDigits, setOtpDigits] = useState(Array(OTP_LENGTH).fill(''));
+  const [resendCooldown, setResendCooldown] = useState(0);
   const [error, setError] = useState(null);
+  const [successMsg, setSuccessMsg] = useState(null);
   const [submitting, setSubmitting] = useState(false);
+  const [resending, setResending] = useState(false);
   const [googleLoading, setGoogleLoading] = useState(false);
+
+  const otpRefs = useRef([]);
+
+  useEffect(() => {
+    if (resendCooldown <= 0) return;
+    const timer = setInterval(() => {
+      setResendCooldown((prev) => (prev > 1 ? prev - 1 : 0));
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [resendCooldown]);
 
   if (!isOpen) return null;
 
   const activeError = error || oauthError;
+  const otpValue = otpDigits.join('');
+  const isOtpComplete = otpValue.length === OTP_LENGTH && /^\d{6}$/.test(otpValue);
 
-  const handleSubmit = async (e) => {
-    e.preventDefault();
+  const resetMessages = () => {
     setError(null);
+    setSuccessMsg(null);
     clearOauthError?.();
+  };
+
+  const switchMode = (registerMode) => {
+    setIsRegister(registerMode);
+    setRegistrationStep('form');
+    setOtpDigits(Array(OTP_LENGTH).fill(''));
+    setResendCooldown(0);
+    resetMessages();
+  };
+
+  const focusOtpInput = (idx) => {
+    requestAnimationFrame(() => {
+      otpRefs.current[idx]?.focus();
+    });
+  };
+
+  const handleSubmitForm = async (e) => {
+    e.preventDefault();
+    resetMessages();
     setSubmitting(true);
 
     try {
-      if (isRegister) {
-        if (!name.trim()) throw new Error('Please enter your full name');
-        await register(name.trim(), email.trim(), password);
-      } else {
+      if (!isRegister) {
         await login(email.trim(), password);
+        return;
       }
+
+      if (!name.trim()) throw new Error('Please enter your full name.');
+      if (password.length < 6) throw new Error('Password must be at least 6 characters long.');
+
+      const res = await sendOtp(email.trim(), name.trim());
+      setOtpDigits(Array(OTP_LENGTH).fill(''));
+      setRegistrationStep('otp');
+      setResendCooldown(res.cooldownSeconds || 60);
+      setSuccessMsg(`A 6-digit verification code has been sent to ${res.email || email.trim()}.`);
+      focusOtpInput(0);
     } catch (err) {
-      setError(err.message || 'Authentication failed. Please verify your credentials.');
+      if (err.data?.retryAfterSeconds) {
+        setResendCooldown(err.data.retryAfterSeconds);
+      }
+      setError(err.message || 'Authentication failed. Please verify your details.');
     } finally {
       setSubmitting(false);
     }
   };
 
+  const handleVerifyOtpSubmit = async (e) => {
+    e.preventDefault();
+    if (!isOtpComplete) {
+      setError('Please enter the complete 6-digit verification code.');
+      return;
+    }
+
+    resetMessages();
+    setSubmitting(true);
+
+    try {
+      const verifyRes = await verifyOtp(email.trim(), otpValue);
+      setSuccessMsg('Email verified! Completing your account setup...');
+      await register(name.trim(), email.trim(), password, verifyRes.verificationToken);
+    } catch (err) {
+      setError(err.message || 'Verification failed. Please check the code and try again.');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleResendOtp = async () => {
+    if (resendCooldown > 0 || resending || submitting) return;
+    resetMessages();
+    setResending(true);
+
+    try {
+      const res = await resendOtp(email.trim(), name.trim());
+      setOtpDigits(Array(OTP_LENGTH).fill(''));
+      setResendCooldown(res.cooldownSeconds || 60);
+      setSuccessMsg(`A new 6-digit verification code was sent to ${res.email || email.trim()}.`);
+      focusOtpInput(0);
+    } catch (err) {
+      if (err.data?.retryAfterSeconds) {
+        setResendCooldown(err.data.retryAfterSeconds);
+      }
+      setError(err.message || 'Could not resend verification code.');
+    } finally {
+      setResending(false);
+    }
+  };
+
+  const handleChangeEmail = () => {
+    setRegistrationStep('form');
+    setOtpDigits(Array(OTP_LENGTH).fill(''));
+    resetMessages();
+  };
+
+  const handleOtpChange = (index, rawVal) => {
+    const digitsOnly = rawVal.replace(/\D/g, '');
+    if (!digitsOnly) {
+      const next = [...otpDigits];
+      next[index] = '';
+      setOtpDigits(next);
+      return;
+    }
+
+    // Handle multi-digit input (e.g., mobile autofill)
+    if (digitsOnly.length > 1) {
+      const chars = digitsOnly.slice(0, OTP_LENGTH).split('');
+      const next = Array(OTP_LENGTH).fill('');
+      chars.forEach((c, i) => {
+        next[i] = c;
+      });
+      setOtpDigits(next);
+      focusOtpInput(Math.min(chars.length, OTP_LENGTH - 1));
+      return;
+    }
+
+    const next = [...otpDigits];
+    next[index] = digitsOnly;
+    setOtpDigits(next);
+    if (index < OTP_LENGTH - 1) {
+      focusOtpInput(index + 1);
+    }
+  };
+
+  const handleOtpKeyDown = (index, e) => {
+    if (e.key === 'Backspace') {
+      if (otpDigits[index]) {
+        const next = [...otpDigits];
+        next[index] = '';
+        setOtpDigits(next);
+      } else if (index > 0) {
+        const next = [...otpDigits];
+        next[index - 1] = '';
+        setOtpDigits(next);
+        focusOtpInput(index - 1);
+      }
+      e.preventDefault();
+    } else if (e.key === 'ArrowLeft' && index > 0) {
+      focusOtpInput(index - 1);
+      e.preventDefault();
+    } else if (e.key === 'ArrowRight' && index < OTP_LENGTH - 1) {
+      focusOtpInput(index + 1);
+      e.preventDefault();
+    }
+  };
+
+  const handleOtpPaste = (e) => {
+    e.preventDefault();
+    const pasted = e.clipboardData?.getData('text') || '';
+    const digits = pasted.replace(/\D/g, '').slice(0, OTP_LENGTH);
+    if (!digits) return;
+
+    const next = Array(OTP_LENGTH).fill('');
+    for (let i = 0; i < digits.length; i += 1) {
+      next[i] = digits[i];
+    }
+    setOtpDigits(next);
+    focusOtpInput(Math.min(digits.length, OTP_LENGTH - 1));
+  };
+
   const handleGoogleSignIn = async () => {
-    setError(null);
-    clearOauthError?.();
+    resetMessages();
     setGoogleLoading(true);
     try {
       await loginWithGoogle();
@@ -85,7 +255,7 @@ export default function AuthModal({ isOpen = true }) {
     setPassword('demo123');
   };
 
-  const isBusy = submitting || googleLoading;
+  const isBusy = submitting || resending || googleLoading;
 
   return (
     <div className="auth-overlay">
@@ -106,107 +276,202 @@ export default function AuthModal({ isOpen = true }) {
           <button
             type="button"
             className={`auth-tab-btn ${!isRegister ? 'active' : ''}`}
-            onClick={() => { setIsRegister(false); setError(null); clearOauthError?.(); }}
+            onClick={() => switchMode(false)}
           >
             Sign In
           </button>
           <button
             type="button"
             className={`auth-tab-btn ${isRegister ? 'active' : ''}`}
-            onClick={() => { setIsRegister(true); setError(null); clearOauthError?.(); }}
+            onClick={() => switchMode(true)}
           >
             Create Account
           </button>
         </div>
 
         {activeError && (
-          <div className="auth-error-alert">
+          <div className="auth-error-alert" role="alert">
             {activeError}
           </div>
         )}
 
-        <button
-          type="button"
-          onClick={handleGoogleSignIn}
-          disabled={isBusy}
-          className="btn-google"
-        >
-          <GoogleLogoIcon />
-          <span>{googleLoading ? 'Connecting to Google...' : 'Continue with Google'}</span>
-        </button>
+        {successMsg && (
+          <div className="auth-success-alert" role="status">
+            <CheckCircle2 size={15} style={{ flexShrink: 0 }} />
+            <span>{successMsg}</span>
+          </div>
+        )}
 
-        <div className="auth-divider">
-          <span>or</span>
-        </div>
-
-        <form onSubmit={handleSubmit}>
-          {isRegister && (
-            <div className="form-group">
-              <label className="form-label">Full Name</label>
-              <div style={{ position: 'relative' }}>
-                <input
-                  type="text"
-                  required
-                  className="form-input"
-                  placeholder="e.g. Adv. Priya Sharma"
-                  value={name}
-                  onChange={(e) => setName(e.target.value)}
-                />
+        {isRegister && registrationStep === 'otp' ? (
+          <form onSubmit={handleVerifyOtpSubmit} className="otp-verification-panel">
+            <div className="otp-info-header">
+              <div className="otp-mail-badge">
+                <Mail size={18} />
+              </div>
+              <div>
+                <h3 className="otp-heading">Verify your email</h3>
+                <p className="otp-subtext">
+                  Enter the 6-digit code sent to <strong>{email.trim()}</strong>
+                </p>
               </div>
             </div>
-          )}
 
-          <div className="form-group">
-            <label className="form-label">Email Address</label>
-            <input
-              type="email"
-              required
-              className="form-input"
-              placeholder="e.g. citizen@example.com"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-            />
-          </div>
+            <div className="otp-inputs-grid" onPaste={handleOtpPaste}>
+              {otpDigits.map((digit, index) => (
+                <input
+                  key={index}
+                  ref={(el) => {
+                    otpRefs.current[index] = el;
+                  }}
+                  type="text"
+                  inputMode="numeric"
+                  pattern="[0-9]*"
+                  autoComplete={index === 0 ? 'one-time-code' : 'off'}
+                  maxLength={1}
+                  value={digit}
+                  disabled={isBusy}
+                  onChange={(e) => handleOtpChange(index, e.target.value)}
+                  onKeyDown={(e) => handleOtpKeyDown(index, e)}
+                  className={`otp-digit-input ${digit ? 'filled' : ''}`}
+                  aria-label={`Digit ${index + 1} of 6`}
+                />
+              ))}
+            </div>
 
-          <div className="form-group">
-            <label className="form-label">Password</label>
-            <input
-              type="password"
-              required
-              minLength={6}
-              className="form-input"
-              placeholder="At least 6 characters"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-            />
-          </div>
+            <button
+              type="submit"
+              disabled={isBusy || !isOtpComplete}
+              className="btn-gold"
+              style={{ width: '100%' }}
+            >
+              {submitting ? 'Verifying & Creating Account...' : (
+                <>
+                  Verify OTP & Create Account
+                  <ArrowRight size={18} />
+                </>
+              )}
+            </button>
 
-          <button
-            type="submit"
-            disabled={isBusy}
-            className="btn-gold"
-            style={{ width: '100%', marginTop: '8px' }}
-          >
-            {submitting ? 'Authenticating...' : (
-              <>
-                {isRegister ? 'Register & Continue' : 'Sign In to caseGuide'}
-                <ArrowRight size={18} />
-              </>
+            <div className="otp-actions-row">
+              <button
+                type="button"
+                onClick={handleChangeEmail}
+                disabled={isBusy}
+                className="otp-link-btn"
+              >
+                <ArrowLeft size={13} />
+                <span>Change email</span>
+              </button>
+
+              {resendCooldown > 0 ? (
+                <span className="otp-cooldown-text">
+                  Resend code in {resendCooldown}s
+                </span>
+              ) : (
+                <button
+                  type="button"
+                  onClick={handleResendOtp}
+                  disabled={isBusy}
+                  className="otp-link-btn primary"
+                >
+                  <RefreshCw size={13} className={resending ? 'spin-icon' : ''} />
+                  <span>{resending ? 'Sending...' : 'Resend OTP'}</span>
+                </button>
+              )}
+            </div>
+          </form>
+        ) : (
+          <>
+            <button
+              type="button"
+              onClick={handleGoogleSignIn}
+              disabled={isBusy}
+              className="btn-google"
+            >
+              <GoogleLogoIcon />
+              <span>{googleLoading ? 'Connecting to Google...' : 'Continue with Google'}</span>
+            </button>
+
+            <div className="auth-divider">
+              <span>or</span>
+            </div>
+
+            <form onSubmit={handleSubmitForm}>
+              {isRegister && (
+                <div className="form-group">
+                  <label className="form-label">Full Name</label>
+                  <div style={{ position: 'relative' }}>
+                    <input
+                      type="text"
+                      required
+                      className="form-input"
+                      placeholder="e.g. Adv. Priya Sharma"
+                      value={name}
+                      onChange={(e) => setName(e.target.value)}
+                    />
+                  </div>
+                </div>
+              )}
+
+              <div className="form-group">
+                <label className="form-label">Email Address</label>
+                <input
+                  type="email"
+                  required
+                  className="form-input"
+                  placeholder="e.g. citizen@example.com"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                />
+              </div>
+
+              <div className="form-group">
+                <label className="form-label">Password</label>
+                <input
+                  type="password"
+                  required
+                  minLength={6}
+                  className="form-input"
+                  placeholder="At least 6 characters"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                />
+              </div>
+
+              <button
+                type="submit"
+                disabled={isBusy}
+                className="btn-gold"
+                style={{ width: '100%', marginTop: '8px' }}
+              >
+                {submitting
+                  ? isRegister
+                    ? 'Sending Verification Code...'
+                    : 'Authenticating...'
+                  : (
+                    <>
+                      {isRegister ? 'Send Verification Code' : 'Sign In to caseGuide'}
+                      <ArrowRight size={18} />
+                    </>
+                  )}
+              </button>
+            </form>
+
+            {!isRegister && (
+              <div style={{ marginTop: '20px', paddingTop: '16px', borderTop: '1px solid var(--border-subtle)', textAlign: 'center' }}>
+                <button
+                  type="button"
+                  onClick={handleQuickDemo}
+                  disabled={isBusy}
+                  className="btn-secondary"
+                  style={{ width: '100%', justifyContent: 'center', fontSize: '0.8rem' }}
+                >
+                  <ShieldCheck size={14} color="#f59e0b" /> Fill Quick Demo Credentials
+                </button>
+              </div>
             )}
-          </button>
-        </form>
-
-        <div style={{ marginTop: '20px', paddingTop: '16px', borderTop: '1px solid var(--border-subtle)', textAlign: 'center' }}>
-          <button
-            type="button"
-            onClick={handleQuickDemo}
-            disabled={isBusy}
-            className="btn-secondary"
-            style={{ width: '100%', justifyContent: 'center', fontSize: '0.8rem' }}
-          >
-            <ShieldCheck size={14} color="#f59e0b" /> Fill Quick Demo Credentials
-          </button>
-        </div>
+          </>
+        )}
       </div>
     </div>
   );

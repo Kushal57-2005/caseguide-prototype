@@ -76,15 +76,34 @@ export function AuthProvider({ children }) {
     }
   };
 
-  const register = async (name, email, password) => {
+  const register = async (name, email, password, verificationToken = null) => {
     setOauthError(null);
-    const res = await api.auth.register({ name, email, password });
+    const payload = { name, email, password };
+    if (verificationToken) {
+      payload.verificationToken = verificationToken;
+    }
+    const res = await api.auth.register(payload);
     if (res.success && res.token) {
       localStorage.setItem('caseguide_token', res.token);
       setToken(res.token);
       setUser(res.user);
       return res.user;
     }
+  };
+
+  const sendOtp = async (email, name = '') => {
+    setOauthError(null);
+    return api.auth.sendOtp({ email, name });
+  };
+
+  const verifyOtp = async (email, otp) => {
+    setOauthError(null);
+    return api.auth.verifyOtp({ email, otp });
+  };
+
+  const resendOtp = async (email, name = '') => {
+    setOauthError(null);
+    return api.auth.resendOtp({ email, name });
   };
 
   const loginWithGoogle = async () => {
@@ -116,6 +135,9 @@ export function AuthProvider({ children }) {
         clearOauthError,
         login,
         register,
+        sendOtp,
+        verifyOtp,
+        resendOtp,
         loginWithGoogle,
         logout,
         isAuthenticated: !!user

@@ -41,6 +41,9 @@ export const api = {
     register: (payload) => request('/auth/register', { method: 'POST', body: JSON.stringify(payload) }),
     login: (payload) => request('/auth/login', { method: 'POST', body: JSON.stringify(payload) }),
     getMe: () => request('/auth/me'),
+    sendOtp: (payload) => request('/auth/send-otp', { method: 'POST', body: JSON.stringify(payload) }),
+    verifyOtp: (payload) => request('/auth/verify-otp', { method: 'POST', body: JSON.stringify(payload) }),
+    resendOtp: (payload) => request('/auth/resend-otp', { method: 'POST', body: JSON.stringify(payload) }),
     googleStatus: () => request('/auth/google/status'),
     googleTokenLogin: (credential) =>
       request('/auth/google', { method: 'POST', body: JSON.stringify({ credential }) }),

@@ -2330,6 +2330,157 @@ button:disabled {
   border-radius: 50%;
 }
 
+/* Email OTP Verification UI */
+.auth-success-alert {
+  padding: 9px 12px;
+  border-radius: 6px;
+  background-color: rgba(16, 185, 129, 0.12);
+  border: 1px solid rgba(16, 185, 129, 0.35);
+  color: #10b981;
+  font-size: 0.8rem;
+  margin-bottom: 16px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.otp-verification-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.otp-info-header {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 12px;
+  border-radius: 8px;
+  background-color: var(--bg-hover);
+  border: 1px solid var(--border-subtle);
+}
+
+.otp-mail-badge {
+  width: 36px;
+  height: 36px;
+  border-radius: 8px;
+  background-color: var(--primary-brand-soft);
+  color: var(--primary-brand);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.otp-heading {
+  font-size: 0.95rem;
+  font-weight: 600;
+  color: var(--text-primary);
+  margin: 0 0 2px 0;
+}
+
+.otp-subtext {
+  font-size: 0.8rem;
+  line-height: 1.45;
+  color: var(--text-secondary);
+  margin: 0;
+  word-break: break-word;
+}
+
+.otp-inputs-grid {
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  gap: 8px;
+}
+
+.otp-digit-input {
+  width: 100%;
+  height: 48px;
+  text-align: center;
+  font-size: 1.25rem;
+  font-weight: 700;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  border-radius: 8px;
+  background-color: var(--bg-input);
+  border: 1px solid var(--border-subtle);
+  color: var(--text-primary);
+  outline: none;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.otp-digit-input:focus {
+  border-color: var(--primary-brand);
+  box-shadow: 0 0 0 2px var(--primary-brand-soft);
+}
+
+.otp-digit-input.filled {
+  border-color: var(--border-strong);
+}
+
+.otp-actions-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-top: 4px;
+}
+
+.otp-link-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 0.8rem;
+  color: var(--text-secondary);
+  background: transparent;
+  border: none;
+  padding: 4px 2px;
+  cursor: pointer;
+  transition: color 0.15s ease;
+}
+
+.otp-link-btn:hover:not(:disabled) {
+  color: var(--text-primary);
+}
+
+.otp-link-btn.primary {
+  color: var(--primary-brand);
+  font-weight: 600;
+}
+
+.otp-link-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.otp-cooldown-text {
+  font-size: 0.8rem;
+  color: var(--text-muted);
+}
+
+.spin-icon {
+  animation: spin 1s linear infinite;
+}
+
+@keyframes spin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (max-width: 420px) {
+  .otp-inputs-grid {
+    gap: 6px;
+  }
+
+  .otp-digit-input {
+    height: 42px;
+    font-size: 1.1rem;
+  }
+}
+
 /* Loading Shell Screen */
 .auth-loading-screen {
   height: 100vh;

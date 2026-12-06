@@ -41,6 +41,15 @@ export const config = {
     process.env.GOOGLE_CALLBACK_URL ||
     `http://localhost:${parseInt(process.env.PORT || '5000', 10)}/api/auth/google/callback`,
 
+  // Mailjet Transactional Email Configuration
+  mailjetApiKey: process.env.MAILJET_API_KEY || '',
+  mailjetApiSecret: process.env.MAILJET_API_SECRET || '',
+  mailjetSenderEmail: process.env.MAILJET_SENDER_EMAIL || '',
+  mailjetSenderName: process.env.MAILJET_SENDER_NAME || 'CaseGuide',
+
+  // Email verification enforcement (mandatory by default for new registrations)
+  requireEmailVerification: process.env.REQUIRE_EMAIL_VERIFICATION !== 'false',
+
   // Mock mode for local testing without active external services
   mockLlm: process.env.MOCK_LLM === 'true'
 };

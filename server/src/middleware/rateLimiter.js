@@ -31,6 +31,38 @@ export const authLimiter = rateLimit({
   }
 });
 
+// OTP send/resend rate limiter (15 minutes, 10 requests per IP/email)
+export const otpSendLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 10,
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: (req) => {
+    const email = typeof req.body?.email === 'string' ? req.body.email.toLowerCase().trim() : '';
+    return email ? `${req.ip}:${email}` : req.ip;
+  },
+  message: {
+    success: false,
+    message: 'Too many OTP requests. Please wait 15 minutes before trying again.'
+  }
+});
+
+// OTP verify rate limiter (15 minutes, 20 attempts per IP/email)
+export const otpVerifyLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 20,
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: (req) => {
+    const email = typeof req.body?.email === 'string' ? req.body.email.toLowerCase().trim() : '';
+    return email ? `${req.ip}:${email}` : req.ip;
+  },
+  message: {
+    success: false,
+    message: 'Too many verification attempts. Please wait 15 minutes before trying again.'
+  }
+});
+
 // Chat ask endpoint rate limiter per user/IP (1 minute, 15 queries)
 export const askLimiter = rateLimit({
   windowMs: 60 * 1000,

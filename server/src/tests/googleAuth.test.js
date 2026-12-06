@@ -140,7 +140,9 @@ describe('Google OAuth Controller Unit Tests', () => {
       email: 'driver@example.com',
       googleId: 'google-sub-999',
       authProvider: 'google',
-      avatar: 'https://lh3.googleusercontent.com/avatar.png'
+      avatar: 'https://lh3.googleusercontent.com/avatar.png',
+      isEmailVerified: true,
+      emailVerifiedAt: expect.any(Date)
     });
 
     expect(res.redirectUrl).toMatch(/^http:\/\/localhost:5173\/#token=/);

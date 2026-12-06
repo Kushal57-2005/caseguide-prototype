@@ -10,7 +10,16 @@ import axios from 'axios';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import { User } from '../models/User.js';
+import { EmailOtp } from '../models/EmailOtp.js';
 import { config } from '../config/env.js';
+import {
+  issueAndSendOtp,
+  verifyEmailOtp,
+  assertEmailVerifiedForRegistration,
+  normalizeAndValidateEmail,
+  OtpError
+} from '../services/otpService.js';
+import { EmailServiceError } from '../services/emailService.js';
 
 function formatUserResponse(user) {
   return {
@@ -19,6 +28,7 @@ function formatUserResponse(user) {
     email: user.email,
     avatar: user.avatar || null,
     authProvider: user.authProvider || 'local',
+    isEmailVerified: user.isEmailVerified !== false,
     createdAt: user.createdAt
   };
 }
@@ -61,6 +71,11 @@ export async function upsertGoogleUser({ googleId, email, name, avatar = null })
       user.name = displayName;
       changed = true;
     }
+    if (user.isEmailVerified === false) {
+      user.isEmailVerified = true;
+      user.emailVerifiedAt = new Date();
+      changed = true;
+    }
     if (changed) {
       await user.save();
     }
@@ -72,7 +87,9 @@ export async function upsertGoogleUser({ googleId, email, name, avatar = null })
     email: normalizedEmail,
     googleId,
     authProvider: 'google',
-    avatar: avatar || null
+    avatar: avatar || null,
+    isEmailVerified: true,
+    emailVerifiedAt: new Date()
   });
 }
 
@@ -90,12 +107,12 @@ export function generateToken(user) {
 }
 
 /**
- * Register a new user
+ * Register a new user (requires OTP-verified email when verification is enforced)
  * POST /api/auth/register
  */
 export async function register(req, res, next) {
   try {
-    const { name, email, password } = req.body;
+    const { name, email, password, verificationToken } = req.body;
 
     if (!name || !email || !password) {
       return res.status(400).json({
@@ -111,13 +128,17 @@ export async function register(req, res, next) {
       });
     }
 
-    const normalizedEmail = email.toLowerCase().trim();
+    const normalizedEmail = normalizeAndValidateEmail(email);
     const existing = await User.findOne({ email: normalizedEmail });
     if (existing) {
       return res.status(409).json({
         success: false,
         message: 'An account with this email already exists.'
       });
+    }
+
+    if (config.requireEmailVerification) {
+      await assertEmailVerifiedForRegistration(normalizedEmail, verificationToken);
     }
 
     const salt = await bcrypt.genSalt(10);
@@ -127,8 +148,16 @@ export async function register(req, res, next) {
       name: name.trim(),
       email: normalizedEmail,
       passwordHash,
-      authProvider: 'local'
+      authProvider: 'local',
+      isEmailVerified: true,
+      emailVerifiedAt: new Date()
     });
+
+    // Invalidate consumed OTP records for this email
+    await EmailOtp.updateMany(
+      { email: normalizedEmail, invalidated: false },
+      { $set: { invalidated: true } }
+    );
 
     const token = generateToken(user);
 
@@ -139,6 +168,13 @@ export async function register(req, res, next) {
       user: formatUserResponse(user)
     });
   } catch (error) {
+    if (error instanceof OtpError) {
+      return res.status(error.statusCode).json({
+        success: false,
+        message: error.message,
+        ...error.extra
+      });
+    }
     next(error);
   }
 }
@@ -182,6 +218,14 @@ export async function login(req, res, next) {
       });
     }
 
+    if (user.isEmailVerified === false) {
+      return res.status(403).json({
+        success: false,
+        requiresVerification: true,
+        message: 'Please verify your email address before signing in.'
+      });
+    }
+
     const token = generateToken(user);
 
     res.status(200).json({
@@ -193,6 +237,83 @@ export async function login(req, res, next) {
   } catch (error) {
     next(error);
   }
+}
+
+/**
+ * Send a 6-digit email verification OTP via Mailjet
+ * POST /api/auth/send-otp
+ */
+export async function sendOtp(req, res, next) {
+  try {
+    const { email, name } = req.body || {};
+    const result = await issueAndSendOtp({ email, name });
+
+    res.status(200).json({
+      success: true,
+      message: 'Verification code sent to your email address.',
+      email: result.email,
+      cooldownSeconds: result.cooldownSeconds,
+      expiresInSeconds: result.expiresInSeconds
+    });
+  } catch (error) {
+    if (error instanceof OtpError) {
+      return res.status(error.statusCode).json({
+        success: false,
+        message: error.message,
+        ...error.extra
+      });
+    }
+    if (error instanceof EmailServiceError) {
+      return res.status(error.statusCode).json({
+        success: false,
+        message: error.message
+      });
+    }
+    next(error);
+  }
+}
+
+/**
+ * Verify a 6-digit email OTP
+ * POST /api/auth/verify-otp
+ */
+export async function verifyOtp(req, res, next) {
+  try {
+    const { email, otp } = req.body || {};
+    const result = await verifyEmailOtp({ email, otp });
+
+    const payload = {
+      success: true,
+      verified: true,
+      message: 'Email address verified successfully.',
+      email: result.email,
+      verificationToken: result.verificationToken
+    };
+
+    if (result.user) {
+      payload.token = generateToken(result.user);
+      payload.user = formatUserResponse(result.user);
+    }
+
+    res.status(200).json(payload);
+  } catch (error) {
+    if (error instanceof OtpError) {
+      return res.status(error.statusCode).json({
+        success: false,
+        message: error.message,
+        ...error.extra
+      });
+    }
+    next(error);
+  }
+}
+
+/**
+ * Resend a new 6-digit email verification OTP (invalidating prior OTPs, enforcing 60s cooldown)
+ * POST /api/auth/resend-otp
+ */
+export async function resendOtp(req, res, next) {
+  return sendOtp(req, res, next);
 }
 
 /**
